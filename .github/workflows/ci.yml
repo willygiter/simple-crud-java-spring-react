@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar backend (con tests) y compilar frontend
+        run: |
+          mkdir -p $HOME/.gradle-ci
+          docker run --rm --user $(id -u):$(id -g) -e GRADLE_USER_HOME=/tmp/.gradle -v "$HOME/.gradle-ci":/tmp/.gradle -v "$PWD/simple-crud-api":/app -w /app gradle:6.4.1-jdk8 gradle --no-daemon compileJava compileTestJava
+          docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -e YARN_CACHE_FOLDER=/tmp/.yarn -v "$PWD/simple-crud-frontend":/app -w /app node:16-alpine sh -c "yarn install --network-timeout 300000 && yarn build"
+
+  build:
+    runs-on: self-hosted
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imágenes
+        run: docker compose -p simple-crud build
+
+  deploy:
+    runs-on: self-hosted
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desplegar
+        run: docker compose -p simple-crud up -d --remove-orphans
